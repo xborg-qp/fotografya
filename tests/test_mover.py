@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from app.mover import (
     Move,
     MoveJournal,
@@ -91,3 +93,26 @@ def test_execute_moves_does_not_overwrite_existing_destination(tmp_path):
     assert [m.dst.name for m in done] == ["01_a-2.jpg"]
     assert dst.read_text() == "yabancı dosya"
     assert done[0].dst.read_bytes() == b"x"
+
+
+def test_execute_moves_rolls_back_when_journal_save_fails(tmp_path, monkeypatch):
+    src = tmp_path / "b.jpg"; src.write_bytes(b"x")
+    dst = tmp_path / "fazlalıklar" / "a" / "01_a.jpg"
+    move = Move(src, dst)
+    journal = MoveJournal()
+    original_save = journal.save
+    calls = []
+
+    def fail_once(path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return original_save(path)
+
+    monkeypatch.setattr(journal, "save", fail_once)
+    with pytest.raises(OSError, match="disk full"):
+        execute_moves([move], journal, tmp_path / "app_data" / "moves.json")
+    assert src.exists()
+    assert src.read_bytes() == b"x"
+    assert not dst.exists()
+    assert journal.has_moved(src) is False

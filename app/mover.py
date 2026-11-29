@@ -94,6 +94,23 @@ class MoveJournal:
             self.entries.append({"src": str(src), "dst": str(dst)})
 
 
+def _forget_journal_entry(journal: MoveJournal, src: Path, dst: Path) -> None:
+    """Tamamlanmayan taşımanın bellek içindeki kaydını kaldırır."""
+    src_key = Path(src).as_posix()
+    dst_key = Path(dst).as_posix()
+    for index, entry in enumerate(journal.entries):
+        recorded_src = entry.get("src")
+        recorded_dst = entry.get("dst")
+        if (
+            isinstance(recorded_src, str)
+            and isinstance(recorded_dst, str)
+            and Path(recorded_src).as_posix() == src_key
+            and Path(recorded_dst).as_posix() == dst_key
+        ):
+            del journal.entries[index]
+            break
+
+
 def execute_moves(
     moves: list[Move], journal: MoveJournal, journal_path: Path
 ) -> list[Move]:
@@ -101,7 +118,8 @@ def execute_moves(
 
     Günlükteki veya artık var olmayan kaynaklar atlanır. Hedef dizin
     oluşturulur, çakışma varsa yeni son ek seçilir; taşımadan sonra kayıt
-    atomik biçimde kaydedilir.
+    atomik biçimde kaydedilir. Kayıt sırasında hata oluşursa taşıma geri
+    alınır ve özgün hata yeniden yükseltilir.
     """
     done: list[Move] = []
     for move in moves:
@@ -110,7 +128,17 @@ def execute_moves(
         dst = _unique_destination(move.dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(move.src), str(dst))
-        journal.record(move.src, dst)
-        journal.save(journal_path)
+        try:
+            journal.record(move.src, dst)
+            journal.save(journal_path)
+        except Exception:
+            _forget_journal_entry(journal, move.src, dst)
+            if not move.src.exists() and dst.exists():
+                try:
+                    shutil.move(str(dst), str(move.src))
+                except OSError:
+                    # Geri alma başarısız olsa bile özgün hata görünür kalır.
+                    pass
+            raise
         done.append(Move(move.src, dst))
     return done
