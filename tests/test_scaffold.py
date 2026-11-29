@@ -16,3 +16,28 @@ def test_bootstrap_installs_inside_app_folder():
     for name in ("bootstrap.sh", "bootstrap.bat"):
         assert "--target" in Path(name).read_text()
         assert "site-packages" in Path(name).read_text()
+
+
+def test_windows_launcher_quotes_forwarded_arguments():
+    text = Path("Fotografya.bat").read_text()
+    assert '"%~1"' in text
+    assert "shift" in text
+    assert "%APP_ARGS%" in text
+
+
+def test_bootstrap_keeps_download_and_cache_inside_app_folder():
+    sh = Path("bootstrap.sh").read_text()
+    assert "${TMPDIR:-/tmp}" not in sh
+    assert "/tmp/fotografya" not in sh
+    assert 'ARCHIVE="$BOOTSTRAP_TMP/' in sh
+    assert "app_data/bootstrap" in sh
+    assert "PIP_CACHE_DIR" in sh
+    assert "--no-cache-dir" in sh
+    assert "trap cleanup EXIT" in sh
+
+    bat = Path("bootstrap.bat").read_text()
+    assert "%TEMP%\\fotografya" not in bat
+    assert 'set "ARCHIVE=%BOOTSTRAP_TMP%' in bat
+    assert "app_data\\bootstrap" in bat
+    assert "PIP_CACHE_DIR" in bat
+    assert "--no-cache-dir" in bat
