@@ -53,4 +53,4 @@ exit /b 1
 
 :cleanup
 if exist "%BOOTSTRAP_TMP%" rmdir /s /q "%BOOTSTRAP_TMP%"
-exit /b 0
+goto :eof

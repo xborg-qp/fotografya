@@ -41,3 +41,19 @@ def test_bootstrap_keeps_download_and_cache_inside_app_folder():
     assert "app_data\\bootstrap" in bat
     assert "PIP_CACHE_DIR" in bat
     assert "--no-cache-dir" in bat
+
+
+def test_bootstrap_cleanup_returns_to_caller():
+    text = Path("bootstrap.bat").read_text()
+    assert text.count("call :cleanup") == 2
+
+    cleanup_block = text.split("\n:cleanup", 1)[1]
+    assert "exit /b" not in cleanup_block
+    assert cleanup_block.strip().endswith("goto :eof")
+
+    success_block = text.split("call :cleanup", 1)[1].split(":fail", 1)[0]
+    assert "Hazir." in success_block
+
+    failure_block = text.split("call :cleanup", 2)[2]
+    assert "HATA:" in failure_block
+    assert "pause" in failure_block
