@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build ${{ matrix.os }} package
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        include:
+          - os: windows-latest
+            asset: Fotografya-windows.zip
+          - os: ubuntu-latest
+            asset: Fotografya-linux.tar.gz
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # CI makinesinde Python/pip kurulu olmasina gerek yok: bootstrap
+      # tasinabilir CPython'u ve butun paketleri runtime/ altina koyar.
+      - name: Bootstrap portable runtime (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: ./bootstrap.sh
+
+      - name: Bootstrap portable runtime (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: cmd
+        # < nul: hata durumundaki pause CI'da beklemez; errorlevel korunur.
+        run: bootstrap.bat < nul
+
+      - name: Run tests (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: PYTHONPATH=runtime/site-packages runtime/bin/python -m pytest -v
+
+      - name: Run tests (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "runtime\site-packages"
+          & "runtime\python.exe" -m pytest -v
+
+      - name: Build Fotografya-linux.tar.gz
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/Fotografya"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          cp -R app "$STAGE/app"
+          cp -R runtime "$STAGE/runtime"
+          cp Fotografya.sh README.md "$STAGE/"
+          # Yalnizca calisma zamani gerekli dosyalar paketlenir: gelistirme/test
+          # kalintilari (__pycache__, ucuncu taraf tests/) ve app_data/ girmez.
+          find "$STAGE" -type d -name __pycache__ -prune -exec rm -rf {} +
+          find "$STAGE" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+          find "$STAGE/runtime" -type d -name tests -prune -exec rm -rf {} +
+          chmod +x "$STAGE/Fotografya.sh"
+          tar czf Fotografya-linux.tar.gz -C "$RUNNER_TEMP" Fotografya
+
+      - name: Build Fotografya-windows.zip
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'Fotografya'
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item -Recurse -Path 'app' -Destination (Join-Path $stage 'app')
+          Copy-Item -Recurse -Path 'runtime' -Destination (Join-Path $stage 'runtime')
+          Copy-Item -Path 'Fotografya.bat', 'README.md' -Destination $stage
+          # Yalnizca calisma zamani gerekli dosyalar paketlenir; app_data/ ve
+          # gelistirme/test kalintilari sahneye hic koparilmaz.
+          $junk = @(Get-ChildItem -Path $stage -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue)
+          $junk += @(Get-ChildItem -Path (Join-Path $stage 'runtime') -Recurse -Directory -Filter 'tests' -ErrorAction SilentlyContinue)
+          $junk | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Compress-Archive -Path $stage -DestinationPath 'Fotografya-windows.zip'
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.asset }}

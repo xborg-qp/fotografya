@@ -26,6 +26,8 @@ cd Fotografya
 
 Windows için zip dosyasını sağ tıklayıp "Tümünü ayıkla" ile çıkarın, ardından `Fotografya.bat` dosyasına çift tıklayın.
 
+Ek bir kurulum komutu yoktur: indir, aç ve başlatıcıyı çalıştır yeterlidir. Windows paketi `Fotografya-windows.zip`, Linux paketi `Fotografya-linux.tar.gz` adıyla yayınlanır.
+
 İlk açılışta internet gerekmez. Gerekli python çalışma zamanı ve kütüphaneler paketin içindeki `runtime/` klasöründe hazır gelir. Başlatıcılar kendi dizinlerini bulur (`APP_DIR`), bu yüzden paketi istediğiniz yere çıkarabilirsiniz.
 
 ## Klasör düzeni
