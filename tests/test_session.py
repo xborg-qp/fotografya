@@ -25,6 +25,31 @@ def test_missing_folder_status(tmp_path):
     assert session_status(s) == "folder_missing"
 
 
+def test_scan_count_fields_roundtrip_defaults_and_validation(tmp_path):
+    p = session_path(tmp_path, tmp_path / "app_data")
+    s = Session(folder=str(tmp_path), mode="full", phase="review",
+                clusters=[], decisions={}, files_scanned=3, groups=1)
+    save_session(s, p)
+    payload = json.loads(p.read_text(encoding="utf-8"))
+    assert payload["files_scanned"] == 3 and payload["groups"] == 1
+    assert load_session(p) == s
+
+    del payload["files_scanned"]
+    del payload["groups"]
+    p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    older = load_session(p)
+    assert older is not None and older.files_scanned == 0 and older.groups == 0
+
+    for key, invalid in (
+        ("files_scanned", -1), ("files_scanned", True), ("files_scanned", "3"),
+        ("groups", -2), ("groups", False), ("groups", "1"),
+    ):
+        candidate = dict(payload, files_scanned=3, groups=1)
+        candidate[key] = invalid
+        p.write_text(json.dumps(candidate, ensure_ascii=False), encoding="utf-8")
+        assert load_session(p) is None
+
+
 def test_session_path_uses_hashed_folder_summary(tmp_path):
     folder = tmp_path / "kaynak"
     app_data = tmp_path / "app_data"
@@ -44,7 +69,7 @@ def test_save_writes_all_fields_atomically_and_status_is_ready(tmp_path):
         "folder": str(folder), "mode": "full", "phase": "clustering",
         "clusters": [["a.jpg", "b.jpg"]], "decisions": {"0": [["a.jpg"]]},
         "undecodable": ["bad.heic"], "schema": SCHEMA_VERSION,
-        "updated_at": "2026-11-30T10:00:00",
+        "updated_at": "2026-11-30T10:00:00", "files_scanned": 0, "groups": 0,
     }
     assert session_status(s) == "ready"
 

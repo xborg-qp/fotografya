@@ -25,6 +25,8 @@ class Session:
     undecodable: list[str] = field(default_factory=list)
     schema: int = SCHEMA_VERSION
     updated_at: str = ""
+    files_scanned: int = 0
+    groups: int = 0
 
 
 def session_path(folder: Path, app_data: Path) -> Path:
@@ -76,10 +78,17 @@ def load_session(path: Path) -> Session | None:
     undecodable = payload.get("undecodable", [])
     schema = payload.get("schema", SCHEMA_VERSION)
     updated_at = payload.get("updated_at", "")
+    files_scanned = payload.get("files_scanned", 0)
+    groups = payload.get("groups", 0)
 
     if not all(isinstance(value, str) for value in (folder, mode, phase, updated_at)):
         return None
     if not isinstance(schema, int) or isinstance(schema, bool):
+        return None
+    if any(
+        not isinstance(value, int) or isinstance(value, bool) or value < 0
+        for value in (files_scanned, groups)
+    ):
         return None
     if not (
         _is_cluster_list(clusters)
@@ -97,6 +106,8 @@ def load_session(path: Path) -> Session | None:
         undecodable=undecodable,
         schema=schema,
         updated_at=updated_at,
+        files_scanned=files_scanned,
+        groups=groups,
     )
 
 

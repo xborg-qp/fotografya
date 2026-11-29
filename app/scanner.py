@@ -138,6 +138,8 @@ def prepare_full(
         clusters=[[str(path) for path in group] for group in clusters],
         decisions={},
         undecodable=undecodable,
+        files_scanned=len(files),
+        groups=len(exact_groups) + len(clusters),
     )
     full = FullSession(session, root, journal, journal_path)
     _save(full)
@@ -209,12 +211,19 @@ def finish_full(full: FullSession) -> RunSummary:
     for index, group in enumerate(full.session.clusters):
         if f"{_DEFER_PREFIX}{index}" in full.session.decisions:
             deferred.extend(Path(path).name for path in group)
+    moved = _moved_in_scope(full)
+    files_scanned = (
+        full.session.files_scanned
+        if full.session.files_scanned
+        else len(_discover_source_images(full.root)) + moved
+    )
+    groups = full.session.groups if full.session.groups else len(full.session.clusters)
     full.session.phase = "done"
     _save(full)
     return RunSummary(
-        files_scanned=len(_discover_source_images(full.root)),
-        groups=len(full.session.clusters),
-        moved=_moved_in_scope(full),
+        files_scanned=files_scanned,
+        groups=groups,
+        moved=moved,
         undecodable=list(full.session.undecodable),
         deferred=deferred,
     )
