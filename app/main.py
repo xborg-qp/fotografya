@@ -38,6 +38,7 @@ from app.ui.group_view import create_group_view  # noqa: E402
 from app.ui.result_view import create_result_view  # noqa: E402
 from app.ui.selection import all_approved  # noqa: E402
 from app.ui.start_view import create_start_view  # noqa: E402
+from app.ui.theme import COLORS, apply_theme, ui_font  # noqa: E402
 
 _DEFER_PREFIX = "defer:"
 _REJECT_PREFIX = "reject:"
@@ -46,6 +47,7 @@ _REJECT_PREFIX = "reject:"
 def _ask_resume_or_restart(root: tk.Misc, session: Session) -> str | None:
     """Bitmemiş oturum için devam et / baştan tara / vazgeç sorusu."""
     dialog = tk.Toplevel(root)
+    dialog.configure(background=COLORS["bg"])
     dialog.title("Tam Tara oturumu")
     dialog.transient(root)
     dialog.grab_set()
@@ -93,42 +95,91 @@ class App:
         self.index = 0
         self._queue: queue.Queue = queue.Queue()
         self._busy = False
+        self._content_states: dict[tk.Misc, str] = {}
+
+        status_bar = ttk.Frame(root, padding=(12, 6))
+        self.status_var = tk.StringVar(value="Hazır")
+        ttk.Label(
+            status_bar, textvariable=self.status_var, font=ui_font(9), anchor="w"
+        ).pack(side="left", fill="x", expand=True)
+        self.progress = ttk.Progressbar(status_bar, mode="indeterminate", length=140)
+        self.progress.pack(side="right", padx=(12, 0))
+        status_bar.pack(side="bottom", fill="x")
+
+        self.content = ttk.Frame(root, padding=12)
+        self.content.pack(side="top", fill="both", expand=True)
+
         # Tk çağrıları yalnızca ana thread'de yapılabilir; sonuçlar kuyruktan
         # bu yoklayıcı ile alınır (after yine ana thread'de çağrılır).
         root.after(100, self._poll)
 
     def _poll(self) -> None:
+        completed = False
+        failed = False
         while True:
             try:
                 kind, callback, value = self._queue.get_nowait()
             except queue.Empty:
                 break
             self._busy = False
+            completed = True
             if kind == "error":
-                self._show_error(value)
+                failed = True
+                self._on_error(value)
             else:
                 try:
                     callback(value)
                 except Exception as error:
-                    self._show_error(error)
+                    failed = True
+                    self._on_error(error)
+        # Geri çağrı yeni bir iş başlatmışsa durum çubuğu o işe ait kalsın.
+        if completed and not self._busy:
+            self._set_content_enabled(True)
+            self.progress.stop()
+            self.status_var.set("Hata" if failed else "Tamamlandı")
         self.root.after(100, self._poll)
 
     def _clear(self) -> None:
-        for child in list(self.root.winfo_children()):
+        for child in list(self.content.winfo_children()):
             child.destroy()
 
-    def _show_error(self, error: Exception) -> None:
-        messagebox.showerror("Hata", str(error), parent=self.root)
+    def _set_content_enabled(self, enabled: bool) -> None:
+        """İçerik ağacını kilitler veya ilk durumuna döndürür."""
+        self._content_states = {
+            widget: state
+            for widget, state in self._content_states.items()
+            if widget.winfo_exists()
+        }
 
-    def _run(self, work, done) -> None:
+        def walk(widget: tk.Misc) -> None:
+            for child in widget.winfo_children():
+                if "state" in child.keys():
+                    if child not in self._content_states:
+                        self._content_states[child] = str(child.cget("state"))
+                    child.configure(
+                        state=self._content_states[child] if enabled else "disabled"
+                    )
+                walk(child)
+
+        walk(self.content)
+
+    def _on_error(self, error: Exception) -> None:
+        messagebox.showerror("Hata", str(error), parent=self.root)
+        self.status_var.set("Hata")
+
+    def _run(self, work, done, status: str = "Taranıyor…") -> None:
         """Uzun işi thread'de yapar, sonucu kuyruk üzerinden UI'ye döndürür.
 
         Çalışmakta olan bir iş varken yeni istekler yok sayılır; çift tıklama
         aynı klasörü iki kez taramaz.
         """
         if self._busy:
+            self.status_var.set("İşlem sürüyor, lütfen bekleyin")
             return
         self._busy = True
+        self._set_content_enabled(False)
+        self.status_var.set(status)
+        self.progress.start()
 
         def target() -> None:
             try:
@@ -143,7 +194,7 @@ class App:
     def show_start(self) -> None:
         self._clear()
         frame = create_start_view(
-            self.root,
+            self.content,
             {
                 "on_quick": self.on_quick,
                 "on_full": self.on_full,
@@ -154,7 +205,7 @@ class App:
 
     def show_result(self, summary) -> None:
         self._clear()
-        frame = create_result_view(self.root, summary)
+        frame = create_result_view(self.content, summary)
         frame.pack(fill="both", expand=True)
         ttk.Button(frame, text="Başlangıç ekranına dön", command=self.show_start).pack(
             anchor="w", pady=(12, 0)
@@ -170,7 +221,7 @@ class App:
             summary.folder = folder
             self.show_result(summary)
 
-        self._run(work, done)
+        self._run(work, done, status="Taranıyor…")
 
     def on_full(self, folder: Path) -> None:
         folder = Path(folder).expanduser().resolve()
@@ -193,7 +244,7 @@ class App:
         def work():
             return prepare_full(folder, APP_DATA)
 
-        self._run(work, self._start_review)
+        self._run(work, self._start_review, status="Taranıyor…")
 
     def on_resume(self, session: Session) -> None:
         folder = Path(session.folder).expanduser()
@@ -216,7 +267,7 @@ class App:
                 loaded, folder, MoveJournal.load(journal_path), journal_path
             )
 
-        self._run(work, self._start_review)
+        self._run(work, self._start_review, status="Taranıyor…")
 
     def _start_review(self, full: FullSession) -> None:
         self.full = full
@@ -259,7 +310,7 @@ class App:
                 summary.folder = full.root
                 self.show_result(summary)
 
-            self._run(work, done)
+            self._run(work, done, status="Kaydediliyor…")
             return
 
         index = self.index
@@ -270,7 +321,7 @@ class App:
         ]
         self._clear()
         frame = create_group_view(
-            self.root,
+            self.content,
             cluster,
             {
                 "on_approve": self._approve(index, cluster),
@@ -299,13 +350,13 @@ class App:
                     self.index = self._next_pending(index + 1)
                     self._show_group_or_finish()
 
-            self._run(work, done)
+            self._run(work, done, status="Kaydediliyor…")
 
         return on_approve
 
     def _advance(self, work):
         def callback() -> None:
-            self._run(work, self._next_group)
+            self._run(work, self._next_group, status="Kaydediliyor…")
 
         return callback
 
@@ -324,8 +375,9 @@ def _same_folder(folder: str, target: Path) -> bool:
 def launch() -> None:
     """Uygulamayı başlatır ve Tk olay döngüsünü çalıştırır."""
     root = tk.Tk()
+    apply_theme(root)
     root.title("Fotografya")
-    root.minsize(760, 520)
+    root.minsize(860, 600)
     app = App(root)
     root.fotografya_app = app  # type: ignore[attr-defined]  # yaşam süresi
     app.show_start()

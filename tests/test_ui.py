@@ -216,3 +216,81 @@ def test_start_view_resume_enabled_with_saved_session(tmp_path, monkeypatch):
     assert len(resume_buttons) == 1
     assert str(resume_buttons[0].cget("state")) == "normal"
     root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_app_shell_has_persistent_status_bar():
+    import tkinter as tk
+    from app.main import App
+
+    root = tk.Tk(); root.withdraw()
+    app = App(root)
+    assert hasattr(app, "content")
+    assert app.status_var.get() == "Hazır"
+    # Tk 8.6 enum seçenekleri Tcl_Obj olarak döner; metin olarak karşılaştır.
+    assert str(app.progress.cget("mode")) == "indeterminate"
+    root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_run_disables_content_and_updates_status(monkeypatch):
+    import tkinter as tk
+    from tkinter import ttk
+    from app import main as app_main
+    from app.main import App
+
+    def fake_thread(target, daemon=None):
+        target()  # kuyruğa sonucu hemen koyar; _poll çağrılana kadar _busy kalır
+        return type("FakeThread", (), {"start": lambda self: None})()
+
+    monkeypatch.setattr(app_main.threading, "Thread", fake_thread)
+    root = tk.Tk(); root.withdraw()
+    app = App(root)
+    button = ttk.Button(app.content, text="Geçici")
+    button.pack()
+    called = []
+    app._run(lambda: 42, lambda value: called.append(value), status="Kaydediliyor…")
+    assert app._busy is True
+    assert app.status_var.get() == "Kaydediliyor…"
+    assert str(button.cget("state")) == "disabled"
+    app._poll()
+    assert called == [42]
+    assert app._busy is False
+    assert str(button.cget("state")) == "normal"
+    assert app.status_var.get() == "Tamamlandı"
+    root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_run_while_busy_shows_busy_status(monkeypatch):
+    import tkinter as tk
+    from app import main as app_main
+    from app.main import App
+
+    monkeypatch.setattr(
+        app_main.threading,
+        "Thread",
+        lambda *a, **k: pytest.fail("busy iken yeni thread başlatıldı"),
+    )
+    root = tk.Tk(); root.withdraw()
+    app = App(root)
+    app._busy = True
+    app._run(lambda: 2, lambda value: None, status="Kaydediliyor…")
+    assert app.status_var.get() == "İşlem sürüyor, lütfen bekleyin"
+    root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_error_updates_status_bar(monkeypatch):
+    import tkinter as tk
+    from app import main as app_main
+    from app.main import App
+
+    root = tk.Tk(); root.withdraw()
+    app = App(root)
+    monkeypatch.setattr(app_main.messagebox, "showerror", lambda *a, **k: None)
+    app._busy = True
+    app._queue.put(("error", None, RuntimeError("boom")))
+    app._poll()
+    assert app.status_var.get() == "Hata"
+    root.destroy()
