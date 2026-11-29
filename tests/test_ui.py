@@ -1,0 +1,177 @@
+"""Tkinter arayüz ekranlarının testleri."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from app.ui.group_view import create_group_view
+from app.ui.result_view import create_result_view
+from app.ui.start_view import create_start_view
+
+
+def _all_texts(widget):
+    """Widget ve altındaki tüm etiket metinlerini toplar."""
+    texts = []
+    for child in widget.winfo_children():
+        try:
+            texts.append(str(child.cget("text")))
+        except Exception:
+            pass
+        texts.extend(_all_texts(child))
+    return texts
+
+
+def test_ui_modules_import_without_display():
+    import app.main, app.ui.start_view, app.ui.group_view, app.ui.result_view
+    assert callable(app.main.launch)
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_start_view_has_three_actions():
+    import tkinter as tk
+    root = tk.Tk(); root.withdraw()
+    calls = {}
+    def make_cb(k):
+        def cb(**kw):
+            calls.setdefault(k, True)
+        return cb
+    callbacks = {k: make_cb(k) for k in ("on_quick", "on_full", "on_resume")}
+    frame = create_start_view(root, callbacks)
+    labels = [w.cget("text") for w in frame.winfo_children()]
+    assert any("Hızlı Ayır" in t for t in labels)
+    assert any("Tam Tara" in t for t in labels)
+    assert any("Kaldığın yerden devam et" in t for t in labels)
+    root.destroy()
+
+
+def test_app_data_lives_next_to_app():
+    import app.main
+    assert app.main.APP_DATA == (
+        Path(app.main.__file__).resolve().parent.parent / "app_data"
+    )
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_result_view_shows_counts_and_undecided():
+    import tkinter as tk
+    from app.scanner import RunSummary
+
+    root = tk.Tk(); root.withdraw()
+    summary = RunSummary(
+        files_scanned=12, groups=3, moved=4, deferred=["kararsiz.jpg"]
+    )
+    frame = create_result_view(root, summary)
+    texts = _all_texts(frame)
+    assert any("12" in t for t in texts)
+    assert any("3" in t for t in texts)
+    assert any("4" in t for t in texts)
+    assert any("kararsiz.jpg" in t for t in texts)
+    root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_group_view_actions_and_normalized_selection(tmp_path):
+    import tkinter as tk
+    from PIL import Image
+
+    paths = []
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        path = tmp_path / name
+        Image.new("RGB", (16, 16), (10, 20, 30)).save(path)
+        paths.append(path)
+
+    root = tk.Tk(); root.withdraw()
+    calls = {}
+    callbacks = {
+        "on_approve": lambda selected: calls.__setitem__("approve", selected),
+        "on_defer": lambda: calls.__setitem__("defer", True),
+        "on_reject": lambda: calls.__setitem__("reject", True),
+        "progress": "3 / 8 grup",
+    }
+    frame = create_group_view(root, paths, callbacks)
+    texts = _all_texts(frame)
+    assert any("3 / 8 grup" in t for t in texts)
+    assert any("ilerleme kaydedildi" in t for t in texts)
+
+    previews = [
+        widget
+        for widget in _walk(frame)
+        if getattr(widget, "_fotografya_path", None) is not None
+    ]
+    assert len(previews) == len(paths)
+    buttons = {w.cget("text"): w for w in _walk(frame) if hasattr(w, "invoke")}
+    for label in (
+        "Hepsi aynı",
+        "Seçili olanları grup olarak onayla",
+        "Hepsi farklı",
+        "Sonra karar ver",
+    ):
+        assert label in buttons
+
+    previews[1].invoke()
+    buttons["Seçili olanları grup olarak onayla"].invoke()
+    assert calls["approve"] == [[paths[1]]]
+
+    previews[2].invoke()
+    buttons["Seçili olanları grup olarak onayla"].invoke()
+    assert calls["approve"] == [[paths[1]], [paths[2]]]
+
+    buttons["Sonra karar ver"].invoke()
+    buttons["Hepsi farklı"].invoke()
+    assert calls["defer"] is True
+    assert calls["reject"] is True
+    root.destroy()
+
+
+def _walk(widget):
+    """Widget ağacını derinlik öncelikli olarak dolaşır."""
+    for child in widget.winfo_children():
+        yield child
+        yield from _walk(child)
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_partially_approved_cluster_is_reviewed_again(tmp_path):
+    import tkinter as tk
+    from app.main import App
+    from app.mover import MoveJournal
+    from app.scanner import FullSession
+    from app.session import Session, save_session
+
+    paths = [tmp_path / f"{name}.jpg" for name in ("a", "b", "c")]
+    for path in paths:
+        path.write_bytes(b"x")
+    session = Session(
+        folder=str(tmp_path),
+        mode="full",
+        phase="review",
+        clusters=[[str(path) for path in paths]],
+        decisions={"0": [[str(paths[0]), str(paths[1])]]},
+    )
+    journal_path = tmp_path / "app_data" / "moves.json"
+    save_session(session, tmp_path / "app_data" / "oturumlar" / "test.json")
+    full = FullSession(session, tmp_path, MoveJournal(), journal_path)
+
+    root = tk.Tk(); root.withdraw()
+    app = App(root)
+    app.full = full
+    app._start_review(full)
+    root.update()
+    texts = _all_texts(root)
+    assert any("✓" in text for text in texts)
+    assert any("1 alt grup onaylandı" in text for text in texts)
+    root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_thumbnail_placeholder_for_undecodable_image(tmp_path):
+    import tkinter as tk
+    from app.ui.thumbnails import load_thumbnail
+
+    root = tk.Tk(); root.withdraw()
+    broken = tmp_path / "bozuk.jpg"
+    broken.write_bytes(b"not an image")
+    image = load_thumbnail(broken)
+    assert image is not None
+    root.destroy()
