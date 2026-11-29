@@ -39,3 +39,13 @@ def test_undecodable_file_returns_none(tmp_path):
     p = tmp_path / "broken.jpg"; p.write_bytes(b"not an image")
     assert perceptual_hash(p) is None
     assert cluster_similar([(p, None)]) == []
+
+
+def test_clusters_and_members_are_sorted_by_path(tmp_path):
+    a = _pattern(tmp_path, "a.jpg", "v", 95)
+    b = _pattern(tmp_path, "b.jpg", "v", 70)
+    c = _pattern(tmp_path, "c.jpg", "h", 95)
+    d = _pattern(tmp_path, "d.jpg", "h", 70)
+    shuffled = [d, b, c, a]
+    items = [(p, perceptual_hash(p)) for p in shuffled]
+    assert cluster_similar(items) == [[a, b], [c, d]]
