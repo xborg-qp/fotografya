@@ -166,6 +166,10 @@ class App:
     def _on_error(self, error: Exception) -> None:
         messagebox.showerror("Hata", str(error), parent=self.root)
         self.status_var.set("Hata")
+        # İyimser "kaydediliyor…" durumunu gerçek oturum kaydıyla değiştir;
+        # başarısız onay/erteleme sonrası eski ekran yanlış bilgi vermesin.
+        if self.full is not None and 0 <= self.index < len(self.full.session.clusters):
+            self._show_group_or_finish()
 
     def _run(self, work, done, status: str = "Taranıyor…") -> None:
         """Uzun işi thread'de yapar, sonucu kuyruk üzerinden UI'ye döndürür.

@@ -309,3 +309,134 @@ def test_error_updates_status_bar(monkeypatch):
     app._poll()
     assert app.status_var.get() == "Hata"
     root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_group_view_scrolls_many_thumbnails_with_visible_actions(tmp_path):
+    import tkinter as tk
+    from PIL import Image
+
+    root = tk.Tk(); root.withdraw()
+    paths = []
+    for i in range(34):
+        path = tmp_path / f"{i:02d}.jpg"
+        Image.new("RGB", (16, 16), (i, i, i)).save(path)
+        paths.append(path)
+    callbacks = {
+        "on_approve": lambda selected: None,
+        "on_defer": lambda: None,
+        "on_reject": lambda: None,
+    }
+    frame = create_group_view(root, paths, callbacks)
+    canvas = frame._fotografya_scroll_inner.master
+    canvas.configure(width=500, height=300)
+    root.update()
+    previews = [w for w in _walk(frame) if getattr(w, "_fotografya_path", None)]
+    assert len(previews) == 34
+    assert canvas.yview()[1] < 1.0  # kaydırılabilir içerik var
+    actions = frame._fotografya_actions
+    labels = [w.cget("text") for w in actions.winfo_children()]
+    for label in (
+        "Hepsi aynı",
+        "Seçili olanları grup olarak onayla",
+        "Hepsi farklı",
+        "Sonra karar ver",
+    ):
+        assert label in labels
+    assert actions not in set(_walk(frame._fotografya_scroll_inner))
+    root.destroy()
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_group_approval_shows_pending_not_saved(tmp_path):
+    import tkinter as tk
+    from PIL import Image
+
+    root = tk.Tk(); root.withdraw()
+    paths = []
+    for name in ("a.jpg", "b.jpg"):
+        path = tmp_path / name
+        Image.new("RGB", (16, 16), (1, 2, 3)).save(path)
+        paths.append(path)
+    frame = create_group_view(root, paths, {
+        "on_approve": lambda selected: None,
+        "on_defer": lambda: None,
+        "on_reject": lambda: None,
+    })
+    buttons = {w.cget("text"): w for w in _walk(frame) if hasattr(w, "invoke")}
+    previews = [w for w in _walk(frame) if getattr(w, "_fotografya_path", None)]
+    previews[1].invoke()
+    buttons["Seçili olanları grup olarak onayla"].invoke()
+    counter = next(
+        text for text in _all_texts(frame) if "alt grup onaylandı" in text
+    )
+    assert "kaydediliyor" in counter
+    assert "kaydedildi" not in counter
+    root.destroy()
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_group_approval_without_selection_uses_inline_message(tmp_path, monkeypatch):
+    import tkinter as tk
+    from PIL import Image
+    from app.ui import group_view as group_view_module
+
+    root = tk.Tk(); root.withdraw()
+    paths = []
+    for name in ("a.jpg", "b.jpg"):
+        path = tmp_path / name
+        Image.new("RGB", (16, 16), (1, 2, 3)).save(path)
+        paths.append(path)
+    monkeypatch.setattr(
+        group_view_module.messagebox, "showinfo", lambda *a, **k: pytest.fail("modal")
+    )
+    frame = create_group_view(root, paths, {
+        "on_approve": lambda selected: pytest.fail("callback called"),
+        "on_defer": lambda: None,
+        "on_reject": lambda: None,
+    })
+    buttons = {w.cget("text"): w for w in _walk(frame) if hasattr(w, "invoke")}
+    buttons["Seçili olanları grup olarak onayla"].invoke()
+    texts = _all_texts(frame)
+    assert any("Seçim yok" in text and "görsel seçin" in text for text in texts)
+    root.destroy()
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_approve_error_rebuilds_group_from_session(tmp_path, monkeypatch):
+    import tkinter as tk
+    from app import main as app_main
+    from app.main import App
+    from app.mover import MoveJournal
+    from app.scanner import FullSession
+    from app.session import Session, save_session
+
+    paths = [tmp_path / f"{name}.jpg" for name in ("a", "b", "c")]
+    for path in paths:
+        path.write_bytes(b"x")
+    session = Session(
+        folder=str(tmp_path),
+        mode="full",
+        phase="review",
+        clusters=[[str(path) for path in paths]],
+        decisions={},
+    )
+    journal_path = tmp_path / "app_data" / "moves.json"
+    save_session(session, tmp_path / "app_data" / "oturumlar" / "test.json")
+    full = FullSession(session, tmp_path, MoveJournal(), journal_path)
+
+    root = tk.Tk(); root.withdraw()
+    app = App(root)
+    app.full = full
+    app.index = 0
+    monkeypatch.setattr(app_main.messagebox, "showerror", lambda *a, **k: None)
+
+    def fake_run(work, done, status="Taranıyor…"):
+        app._queue.put(("error", None, RuntimeError("boom")))
+
+    monkeypatch.setattr(app, "_run", fake_run)
+    app._approve(0, paths)([paths[:2]])
+    app._poll()
+    texts = _all_texts(root)
+    assert any("3 görsel inceleniyor" in text for text in texts)
+    assert any("0 alt grup onaylandı" in text for text in texts)
+    assert not any("kaydediliyor" in text for text in texts)
+    assert app.status_var.get() == "Hata"
+    root.destroy()

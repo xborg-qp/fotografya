@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageTk
 
-DEFAULT_SIZE = (140, 140)
+DEFAULT_SIZE = (128, 128)
 
 _PLACEHOLDER_BG = "#424242"
 _PLACEHOLDER_FG = "#c8c8c8"
