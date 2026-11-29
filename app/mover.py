@@ -119,7 +119,8 @@ def execute_moves(
     Günlükteki veya artık var olmayan kaynaklar atlanır. Hedef dizin
     oluşturulur, çakışma varsa yeni son ek seçilir; taşımadan sonra kayıt
     atomik biçimde kaydedilir. Kayıt sırasında hata oluşursa taşıma geri
-    alınır ve özgün hata yeniden yükseltilir.
+    alınır; geri alma da başarısız olursa dosya hedefte kaldığı için günlük
+    kaydı yeniden kurulur ve tüm hatalar birlikte yükseltilir.
     """
     done: list[Move] = []
     for move in moves:
@@ -131,14 +132,27 @@ def execute_moves(
         try:
             journal.record(move.src, dst)
             journal.save(journal_path)
-        except Exception:
-            _forget_journal_entry(journal, move.src, dst)
+        except Exception as error:
             if not move.src.exists() and dst.exists():
                 try:
                     shutil.move(str(dst), str(move.src))
-                except OSError:
-                    # Geri alma başarısız olsa bile özgün hata görünür kalır.
-                    pass
+                except Exception as rollback_error:
+                    # Dosya hedefte kaldı: taşıma gerçekleşti, günlük kaydı
+                    # yeniden kurulmalı ki geri alınamayan taşıma kayıpsız olsun.
+                    journal.record(move.src, dst)
+                    save_error: Exception | None = None
+                    try:
+                        journal.save(journal_path)
+                    except Exception as exc:
+                        save_error = exc
+                    detail = (
+                        f"günlüğe yazma başarısız oldu ({error}); "
+                        f"geri alma da başarısız oldu ({rollback_error})"
+                    )
+                    if save_error is not None:
+                        detail += f"; günlük yeniden kaydedilemedi ({save_error})"
+                    raise RuntimeError(detail) from error
+            _forget_journal_entry(journal, move.src, dst)
             raise
         done.append(Move(move.src, dst))
     return done

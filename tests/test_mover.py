@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from app import mover
 from app.mover import (
     Move,
     MoveJournal,
@@ -116,3 +117,79 @@ def test_execute_moves_rolls_back_when_journal_save_fails(tmp_path, monkeypatch)
     assert src.read_bytes() == b"x"
     assert not dst.exists()
     assert journal.has_moved(src) is False
+
+
+def test_execute_moves_rejournals_when_rollback_fails(tmp_path, monkeypatch):
+    src = tmp_path / "b.jpg"; src.write_bytes(b"x")
+    dst = tmp_path / "fazlalıklar" / "a" / "01_a.jpg"
+    move = Move(src, dst)
+    journal = MoveJournal()
+    journal_path = tmp_path / "app_data" / "moves.json"
+    original_save = journal.save
+    saves = []
+
+    def fail_first_save(path):
+        saves.append(path)
+        if len(saves) == 1:
+            raise OSError("disk full")
+        return original_save(path)
+
+    monkeypatch.setattr(journal, "save", fail_first_save)
+
+    real_move = mover.shutil.move
+    move_calls = []
+
+    def fail_second_move(source, target):
+        move_calls.append((Path(source), Path(target)))
+        if len(move_calls) == 2:
+            raise OSError("rollback failed")
+        return real_move(source, target)
+
+    monkeypatch.setattr(mover.shutil, "move", fail_second_move)
+
+    with pytest.raises(RuntimeError) as caught:
+        execute_moves([move], journal, journal_path)
+    message = str(caught.value)
+    assert "disk full" in message
+    assert "rollback failed" in message
+    assert dst.exists()
+    assert dst.read_bytes() == b"x"
+    assert not src.exists()
+    assert journal.has_moved(src) is True
+    assert json.loads(journal_path.read_text(encoding="utf-8"))["moves"] == [
+        {"src": str(src), "dst": str(dst)}
+    ]
+
+
+def test_execute_moves_reports_second_save_failure_after_rollback_fails(tmp_path, monkeypatch):
+    src = tmp_path / "b.jpg"; src.write_bytes(b"x")
+    dst = tmp_path / "fazlalıklar" / "a" / "01_a.jpg"
+    move = Move(src, dst)
+    journal = MoveJournal()
+    journal_path = tmp_path / "app_data" / "moves.json"
+
+    def always_fail_save(path):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(journal, "save", always_fail_save)
+
+    real_move = mover.shutil.move
+    move_calls = []
+
+    def fail_second_move(source, target):
+        move_calls.append((Path(source), Path(target)))
+        if len(move_calls) == 2:
+            raise OSError("rollback failed")
+        return real_move(source, target)
+
+    monkeypatch.setattr(mover.shutil, "move", fail_second_move)
+
+    with pytest.raises(RuntimeError) as caught:
+        execute_moves([move], journal, journal_path)
+    message = str(caught.value)
+    assert "disk full" in message
+    assert "rollback failed" in message
+    assert "yeniden kaydedilemedi" in message
+    assert dst.exists()
+    assert not src.exists()
+    assert journal.has_moved(src) is True
