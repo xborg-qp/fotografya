@@ -1,0 +1,1 @@
+"""Fotografya uygulama paketi."""

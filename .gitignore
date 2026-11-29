@@ -1,1 +1,9 @@
 .worktrees/
+runtime/
+app_data/
+.superpowers/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+dist/
