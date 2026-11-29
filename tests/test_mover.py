@@ -26,9 +26,9 @@ def test_plan_moves_avoids_existing_destination(tmp_path):
     ref = tmp_path / "a.jpg"; ref.write_bytes(b"x")
     extra = tmp_path / "b.jpg"; extra.write_bytes(b"x")
     target_dir = tmp_path / "fazlalıklar" / "a"; target_dir.mkdir(parents=True)
-    (target_dir / "01_a.jpg").write_text("yabancı dosya")
+    (target_dir / "01_a.jpg").write_text("yabancı dosya", encoding="utf-8")
     assert plan_moves(ref, [extra], tmp_path)[0].dst.name == "01_a-2.jpg"
-    assert (target_dir / "01_a.jpg").read_text() == "yabancı dosya"
+    assert (target_dir / "01_a.jpg").read_text(encoding="utf-8") == "yabancı dosya"
 
 
 def test_execute_moves_skips_journaled_source(tmp_path):
@@ -88,11 +88,11 @@ def test_execute_moves_does_not_overwrite_existing_destination(tmp_path):
     src = tmp_path / "b.jpg"; src.write_bytes(b"x")
     dst = tmp_path / "fazlalıklar" / "a" / "01_a.jpg"
     dst.parent.mkdir(parents=True)
-    dst.write_text("yabancı dosya")
+    dst.write_text("yabancı dosya", encoding="utf-8")
     move = Move(src, dst)
     done = execute_moves([move], MoveJournal(), tmp_path / "app_data" / "moves.json")
     assert [m.dst.name for m in done] == ["01_a-2.jpg"]
-    assert dst.read_text() == "yabancı dosya"
+    assert dst.read_text(encoding="utf-8") == "yabancı dosya"
     assert done[0].dst.read_bytes() == b"x"
 
 
