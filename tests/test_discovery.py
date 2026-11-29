@@ -49,7 +49,7 @@ def test_image_extensions_cover_documented_formats():
         "ico",
         "ppm",
         "pgm",
-    } <= IMAGE_EXTENSIONS
+    } == IMAGE_EXTENSIONS
 
 
 def test_extension_match_is_case_insensitive(tmp_path):
