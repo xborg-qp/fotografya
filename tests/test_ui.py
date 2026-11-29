@@ -71,6 +71,21 @@ def test_result_view_shows_counts_and_undecided():
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_result_view_scrolls_long_names():
+    import tkinter as tk
+    from app.scanner import RunSummary
+
+    root = tk.Tk(); root.withdraw()
+    names = [f"kararsiz-{i:02d}.jpg" for i in range(30)]
+    summary = RunSummary(files_scanned=12, groups=3, moved=4, deferred=names)
+    frame = create_result_view(root, summary)
+    canvases = [widget for widget in _walk(frame) if isinstance(widget, tk.Canvas)]
+    assert len(canvases) >= 2
+    assert any("kararsiz-29.jpg" in text for text in _all_texts(canvases[-1]))
+    root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
 def test_group_view_actions_and_normalized_selection(tmp_path):
     import tkinter as tk
     from PIL import Image
