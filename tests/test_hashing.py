@@ -38,6 +38,13 @@ def test_groups_and_members_follow_input_order(tmp_path):
     assert group_exact([z1, a1, z2, a2]) == [[z1, z2], [a1, a2]]
 
 
+def test_group_members_are_sorted_by_path_not_input_order(tmp_path):
+    b = tmp_path / "b.jpg"; b.write_bytes(b"same bytes")
+    a = tmp_path / "a.jpg"; a.write_bytes(b"same bytes")
+    c = tmp_path / "c.jpg"; c.write_bytes(b"same bytes")
+    assert group_exact([b, a, c]) == [[a, b, c]]
+
+
 def test_multi_megabyte_files_are_hashed_in_chunks(tmp_path):
     payload = b"0123456789abcdef" * (128 * 1024 + 1)  # > 1 MiB
     a = tmp_path / "a.raw"; a.write_bytes(payload)

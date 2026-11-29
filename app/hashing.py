@@ -21,11 +21,11 @@ def file_fingerprint(path: Path) -> tuple[int, str] | None:
 
 
 def group_exact(paths: list[Path]) -> list[list[Path]]:
-    """Aynı boyut ve özete sahip dosyaları giriş sırasıyla gruplar.
+    """Aynı boyut ve özete sahip dosyaları gruplar.
 
     Yalnızca en az iki dosya içeren gruplar döndürülür; okunamayan dosyalar
-    atlanır. Grup sırası ilk dosyanın girişteki sırasına, grup içi sıra da
-    dosyaların giriş sırasına göre belirlenir.
+    atlanır. Grup sırası ilk dosyanın girişteki sırasına, grup içi sıra
+    ``as_posix()`` yol anahtarına göre belirlenir.
     """
     groups: dict[tuple[int, str], list[Path]] = {}
     for path in paths:
@@ -33,4 +33,8 @@ def group_exact(paths: list[Path]) -> list[list[Path]]:
         if fingerprint is None:
             continue
         groups.setdefault(fingerprint, []).append(path)
-    return [group for group in groups.values() if len(group) >= 2]
+    return [
+        sorted(group, key=lambda path: path.as_posix())
+        for group in groups.values()
+        if len(group) >= 2
+    ]
