@@ -4,6 +4,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from app.paths import APP_DATA
 from app.session import Session, list_sessions, session_status
 
 
@@ -92,7 +93,7 @@ def create_start_view(root: tk.Misc, callbacks: dict) -> ttk.Frame:
         callbacks[key](folder=Path(folder).expanduser())
 
     def _resume() -> None:
-        sessions = list_sessions(Path(__file__).resolve().parent.parent / "app_data")
+        sessions = list_sessions(APP_DATA)
         if not sessions:
             messagebox.showinfo(
                 "Oturum yok", "Devam edilecek kayıtlı bir oturum bulunamadı.", parent=frame
@@ -102,7 +103,7 @@ def create_start_view(root: tk.Misc, callbacks: dict) -> ttk.Frame:
         if session is not None:
             callbacks["on_resume"](session=session)
 
-    sessions = list_sessions(Path(__file__).resolve().parent.parent / "app_data")
+    sessions = list_sessions(APP_DATA)
     if sessions:
         resume.configure(state="normal")
 

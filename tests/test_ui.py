@@ -175,3 +175,44 @@ def test_thumbnail_placeholder_for_undecodable_image(tmp_path):
     image = load_thumbnail(broken)
     assert image is not None
     root.destroy()
+
+
+def test_start_view_and_main_share_app_data():
+    import app.main
+    import app.ui.start_view
+
+    assert app.ui.start_view.APP_DATA == app.main.APP_DATA
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_start_view_resume_enabled_with_saved_session(tmp_path, monkeypatch):
+    import tkinter as tk
+    from tkinter import ttk
+
+    import app.ui.start_view as start_view
+    from app.session import Session, save_session, session_path
+
+    app_data = tmp_path / "app_data"
+    monkeypatch.setattr(start_view, "APP_DATA", app_data)
+
+    folder = tmp_path / "kaynak"
+    folder.mkdir()
+    session = Session(
+        folder=str(folder), mode="full", phase="review", clusters=[], decisions={}
+    )
+    save_session(session, session_path(folder, app_data))
+
+    root = tk.Tk()
+    root.withdraw()
+    callbacks = {key: (lambda **kw: None) for key in ("on_quick", "on_full", "on_resume")}
+    frame = start_view.create_start_view(root, callbacks)
+
+    resume_buttons = [
+        widget
+        for widget in frame.winfo_children()
+        if isinstance(widget, ttk.Button)
+        and widget.cget("text") == "Kaldığın yerden devam et"
+    ]
+    assert len(resume_buttons) == 1
+    assert str(resume_buttons[0].cget("state")) == "normal"
+    root.destroy()

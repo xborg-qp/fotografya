@@ -16,6 +16,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from app.mover import MoveJournal  # noqa: E402
+from app.paths import APP_DATA  # noqa: E402
 from app.scanner import (  # noqa: E402
     FullSession,
     approve_cluster,
@@ -23,14 +24,13 @@ from app.scanner import (  # noqa: E402
     finish_full,
     prepare_full,
     reject_cluster,
+    relocate_session,
     run_quick,
 )
 from app.session import (  # noqa: E402
     Session,
-    delete_session,
     list_sessions,
     load_session,
-    save_session,
     session_path,
     session_status,
 )
@@ -39,7 +39,6 @@ from app.ui.result_view import create_result_view  # noqa: E402
 from app.ui.selection import all_approved  # noqa: E402
 from app.ui.start_view import create_start_view  # noqa: E402
 
-APP_DATA = _ROOT / "app_data"
 _DEFER_PREFIX = "defer:"
 _REJECT_PREFIX = "reject:"
 
@@ -205,12 +204,7 @@ class App:
             if not chosen:
                 return
             new_folder = Path(chosen).expanduser()
-            old_path = session_path(folder, APP_DATA)
-            new_path = session_path(new_folder, APP_DATA)
-            session.folder = str(new_folder)
-            save_session(session, new_path)
-            if old_path != new_path:
-                delete_session(old_path)
+            relocate_session(session, folder, new_folder, APP_DATA)
             folder = new_folder
 
         def work():
