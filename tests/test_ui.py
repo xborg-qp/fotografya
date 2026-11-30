@@ -45,6 +45,19 @@ def test_start_view_has_three_actions():
     root.destroy()
 
 
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display")
+def test_start_view_primary_actions_use_accent_style():
+    import tkinter as tk
+
+    root = tk.Tk(); root.withdraw()
+    frame = create_start_view(root, {"on_quick": lambda **kw: None, "on_full": lambda **kw: None, "on_resume": lambda **kw: None})
+    buttons = {str(w.cget("text")): str(w.cget("style")) for w in frame.winfo_children() if w.winfo_class() == "TButton"}
+    assert buttons["Hızlı Ayır"] == "Fotografya.TButton"
+    assert buttons["Tam Tara"] == "Fotografya.TButton"
+    assert buttons["Kaldığın yerden devam et"] == "Fotografya.Secondary.TButton"
+    root.destroy()
+
+
 def test_app_data_lives_next_to_app():
     import app.main
     assert app.main.APP_DATA == (

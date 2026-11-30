@@ -188,8 +188,18 @@ def create_start_view(root: tk.Misc, callbacks: dict) -> ttk.Frame:
     method = ttk.Label(
         frame, text="Tarama yöntemi", style="Fotografya.Section.TLabel"
     )
-    quick = ttk.Button(frame, text="Hızlı Ayır", command=lambda: _run("on_quick"))
-    full = ttk.Button(frame, text="Tam Tara", command=lambda: _run("on_full"))
+    quick = ttk.Button(
+        frame,
+        text="Hızlı Ayır",
+        style="Fotografya.TButton",
+        command=lambda: _run("on_quick"),
+    )
+    full = ttk.Button(
+        frame,
+        text="Tam Tara",
+        style="Fotografya.TButton",
+        command=lambda: _run("on_full"),
+    )
     quick_hint = ttk.Label(
         frame,
         text="Yalnızca birebir aynı dosyaları ayırır.",
